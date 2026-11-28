@@ -31,6 +31,7 @@ class Paragraph {
     _bidiText.addAll(text);
     for (var index = 0; index < text.length; ++index) {
       _indices.add(index);
+      _sourceLengths.add(1);
     }
   }
 
@@ -99,10 +100,12 @@ class Paragraph {
       }
       _bidiText[write] = character;
       _indices[write] = _indices[read];
+      _sourceLengths[write] = _sourceLengths[read];
       ++write;
     }
     _bidiText.length = write;
     _indices.length = write;
+    _sourceLengths.length = write;
   }
 
   // 3.3.2 Explicit Levels and Directions
@@ -243,9 +246,11 @@ class Paragraph {
 
     _bidiText.clear();
     _indices.clear();
+    _sourceLengths.clear();
     for (final cd in textData) {
       _bidiText.add(cd.char);
       _indices.add(cd.index);
+      _sourceLengths.add(cd.sourceLength);
     }
   }
 }
