@@ -3,7 +3,8 @@ part of '../bidi.dart';
 /// Represents a paragraph in text.
 class Paragraph {
   /// Constructor.
-  Paragraph._(List<int> text, this._separator)
+  Paragraph._(
+      List<int> text, this._separator, RtlCombiningMarkOrder combiningMarkOrder)
       : n = Normalization.decompose(text) {
     _originalText.clear();
 
@@ -14,7 +15,8 @@ class Paragraph {
     n._compose();
 
     final embeddingLevel = _calculateEmbeddingLevel(n);
-    _recalculateCharactersEmbeddingLevels(n, embeddingLevel);
+    _recalculateCharactersEmbeddingLevels(
+        n, embeddingLevel, combiningMarkOrder);
 
     _removeBidiMarkers();
   }
@@ -31,6 +33,7 @@ class Paragraph {
     _bidiText.addAll(text);
     for (var index = 0; index < text.length; ++index) {
       _indices.add(index);
+      _sourceLengths.add(1);
     }
   }
 
@@ -99,14 +102,17 @@ class Paragraph {
       }
       _bidiText[write] = character;
       _indices[write] = _indices[read];
+      _sourceLengths[write] = _sourceLengths[read];
       ++write;
     }
     _bidiText.length = write;
     _indices.length = write;
+    _sourceLengths.length = write;
   }
 
   // 3.3.2 Explicit Levels and Directions
-  void _recalculateCharactersEmbeddingLevels(Normalization n, int el) {
+  void _recalculateCharactersEmbeddingLevels(
+      Normalization n, int el, RtlCombiningMarkOrder combiningMarkOrder) {
     // This method is implemented in such a way it handles the string in logical order,
     // rather than visual order, so it is easier to handle complex layouts. That is why
     // it is placed BEFORE ReorderString rather than AFTER it, as its number suggests.
@@ -238,14 +244,20 @@ class Paragraph {
       start = limit;
     }
 
-    _reorderString(textData, el, n.hasNonspacingMark);
+    _reorderString(
+        textData,
+        el,
+        n.hasNonspacingMark &&
+            combiningMarkOrder == RtlCombiningMarkOrder.afterBase);
     _fixMirroredCharacters(textData);
 
     _bidiText.clear();
     _indices.clear();
+    _sourceLengths.clear();
     for (final cd in textData) {
       _bidiText.add(cd.char);
       _indices.add(cd.index);
+      _sourceLengths.add(cd.sourceLength);
     }
   }
 }
@@ -475,14 +487,11 @@ class Normalization {
     final sb = <int>[];
 
     // Source spans may overlap when a ligature spans transparent marks.
-    void finishLamAlef() {
-      final alefPos = sb.length;
+    void finishLamAlef(int alefPos) {
       sourceLengths[insertPos] = sourceIndices[alefPos] +
           sourceLengths[alefPos] -
           sourceIndices[insertPos];
-      sourceIndices.removeAt(alefPos);
-      sourceLengths.removeAt(alefPos);
-      lengths[insertPos] += lengths.removeAt(alefPos);
+      lengths[insertPos] += lengths[alefPos];
       lastChar = _BidiChars.notAChar;
     }
 
@@ -509,51 +518,58 @@ class Normalization {
           switch (ch) {
             case _BidiChars.ARABIC_ALEF:
               sb[insertPos] = _BidiChars.ARABIC_LAM_ALEF_FINAL;
-              finishLamAlef();
+              finishLamAlef(i);
               continue;
 
             case _BidiChars.ARABIC_ALEF_MADDA_ABOVE:
               sb[insertPos] = _BidiChars.ARABIC_LAM_ALEF_MADDA_ABOVE_FINAL;
-              finishLamAlef();
+              finishLamAlef(i);
               continue;
 
             case _BidiChars.ARABIC_ALEF_HAMZA_ABOVE:
               sb[insertPos] = _BidiChars.ARABIC_LAM_ALEF_HAMZA_ABOVE_FINAL;
-              finishLamAlef();
+              finishLamAlef(i);
               continue;
 
             case _BidiChars.ARABIC_ALEF_HAMZA_BELOW:
               sb[insertPos] = _BidiChars.ARABIC_LAM_ALEF_HAMZA_BELOW_FINAL;
-              finishLamAlef();
+              finishLamAlef(i);
               continue;
           }
         } else if (letterForms[lastPos] == LetterForm.initial) {
           switch (ch) {
             case _BidiChars.ARABIC_ALEF:
               sb[insertPos] = _BidiChars.ARABIC_LAM_ALEF_ISOLATED;
-              finishLamAlef();
+              finishLamAlef(i);
               continue;
 
             case _BidiChars.ARABIC_ALEF_MADDA_ABOVE:
               sb[insertPos] = _BidiChars.ARABIC_LAM_ALEF_MADDA_ABOVE_ISOLATED;
-              finishLamAlef();
+              finishLamAlef(i);
               continue;
 
             case _BidiChars.ARABIC_ALEF_HAMZA_ABOVE:
               sb[insertPos] = _BidiChars.ARABIC_LAM_ALEF_HAMZA_ABOVE_ISOLATED;
-              finishLamAlef();
+              finishLamAlef(i);
               continue;
 
             case _BidiChars.ARABIC_ALEF_HAMZA_BELOW:
               sb[insertPos] = _BidiChars.ARABIC_LAM_ALEF_HAMZA_BELOW_ISOLATED;
-              finishLamAlef();
+              finishLamAlef(i);
               continue;
           }
         }
       }
 
+      final output = sb.length;
+      sourceIndices[output] = sourceIndices[i];
+      sourceLengths[output] = sourceLengths[i];
+      lengths[output] = lengths[i];
       sb.add(_getCharacterByLetterForm(ch, letterForms[i]));
     }
+    sourceIndices.length = sb.length;
+    sourceLengths.length = sb.length;
+    lengths.length = sb.length;
 
     return sb;
   }
@@ -858,7 +874,7 @@ void _resolveImplicitTypes(
 void _reorderString(
   List<_CharData> textData,
   int embeddingLevel,
-  bool hasNonspacingMark,
+  bool restoreCombiningMarks,
 ) {
   //L1. On each line, reset the embedding level of the following characters to the paragraph embedding level:
   //    1. Segment separators,
@@ -920,8 +936,8 @@ void _reorderString(
     }
   }
 
-  // L3 restores base+mark clusters reversed inside odd-level runs.
-  if (!hasNonspacingMark) {
+  // L3 restores clusters only for renderers that expect marks after their base.
+  if (!restoreCombiningMarks) {
     return;
   }
 

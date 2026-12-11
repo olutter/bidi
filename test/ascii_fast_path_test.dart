@@ -8,6 +8,7 @@ void main() {
       for (var second = 0; second < 128; ++second) {
         final input = String.fromCharCodes([first, second]);
         final optimized = bidi.BidiString.fromLogical(input).paragraphs;
+        expect([for (final p in optimized) ...p.bidiText], input.codeUnits);
         // ignore: deprecated_member_use
         final reference = bidi.splitStringToParagraphs(input);
         expect(optimized.length, reference.length);
@@ -16,6 +17,8 @@ void main() {
           expect(optimized[index].indices, reference[index].indices);
           expect(optimized[index].n.text, reference[index].n.text);
           expect(optimized[index].n.lengths, reference[index].n.lengths);
+          expect(optimized[index].sourceLengths,
+              List.filled(optimized[index].indices.length, 1));
         }
       }
     }

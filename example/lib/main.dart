@@ -11,11 +11,14 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Bidi',
       theme: ThemeData(
+        fontFamily: 'YekanBakh',
+        fontFamilyFallback: ['Roboto', 'NotoSansArabic', 'NotoColorEmoji'],
         primarySwatch: Colors.blue,
         brightness: Brightness.dark,
         useMaterial3: true,
         inputDecorationTheme: InputDecorationTheme(
           border: OutlineInputBorder(),
+          alignLabelWithHint: true,
         ),
       ),
       home: HomePage(),
