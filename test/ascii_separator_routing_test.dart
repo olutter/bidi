@@ -43,4 +43,56 @@ void main() {
     expect(String.fromCharCodes(p.bidiText), 'A😀B');
     expect(p.indices.last, 3);
   });
+
+  test(
+    'boundary routing preserves scalars, source spans and renderer order',
+    () {
+      // Exercise every ASCII separator and the non-ASCII separator fallback.
+      // The emoji contributes two UTF-16 units but only one visual character.
+      for (final separator in [0x0A, 0x0D, 0x1C, 0x1D, 0x1E, 0x85, 0x2029]) {
+        final boundary = String.fromCharCode(separator);
+        final source = ['A', 'אְ😀ב', 'Z'].join(boundary);
+        for (final order in bidi.RtlCombiningMarkOrder.values) {
+          final afterBase = order == bidi.RtlCombiningMarkOrder.afterBase;
+          final expected = afterBase
+              ? ['A', 'ב😀אְ', 'Z'].join(boundary)
+              : ['A', 'ב😀ְא', 'Z'].join(boundary);
+          final positions =
+              afterBase ? [0, 1, 6, 4, 2, 3, 7, 8] : [0, 1, 6, 4, 3, 2, 7, 8];
+          final indices = <int>[-1];
+          final lengths = <int>[-1];
+          expect(
+            bidi.logicalToVisual2(
+              source,
+              indices,
+              lengths,
+              combiningMarkOrder: order,
+            ),
+            expected,
+            reason: 'separator $separator, order $order',
+          );
+          expect(indices, [-1, ...positions]);
+          expect(lengths, [-1, 1, 1, 1, 2, 1, 1, 1, 1]);
+
+          final paragraphs = bidi.BidiString.fromLogical(
+            source,
+            combiningMarkOrder: order,
+          ).paragraphs;
+          expect(paragraphs.length, 3);
+          expect(String.fromCharCodes(paragraphs[1].text), 'אְ😀ב');
+          expect(
+            paragraphs[1].indices,
+            afterBase ? [4, 2, 0, 1] : [4, 2, 1, 0],
+          );
+          expect(paragraphs[1].sourceLengths, [1, 2, 1, 1]);
+          expect(
+            String.fromCharCodes(
+              bidi.logicalToVisual(source, combiningMarkOrder: order),
+            ),
+            expected,
+          );
+        }
+      }
+    },
+  );
 }

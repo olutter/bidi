@@ -5940,6 +5940,13 @@ const characterTypes = <int, CharacterType>{
 ///
 /// Returns the character bidi [CharacterType].
 CharacterType getCharacterType(int character) {
+  if (character >= 0 && character < 0x80) {
+    return _asciiBidiTypes[character];
+  }
+  // The 27 Hebrew letters are all R; points and marks below U+05D0 are not.
+  if (character >= 0x05D0 && character <= 0x05EA) {
+    return CharacterType.rtl;
+  }
   if (character > 0xFFFF && character <= 0x10FFFF) {
     return _getSupplementaryCharacterType(character);
   }
