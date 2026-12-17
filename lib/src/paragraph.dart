@@ -325,9 +325,6 @@ class Normalization {
 
       buffer.clear();
       _getRecursiveDecomposition(false, characters[i], buffer);
-      // Supplementary scalars occupy two UTF-16 code units. Preserve
-      // original String offsets for visual-to-logical index consumers.
-      lengths.add((characters[i] > 0xFFFF ? 2 : 1) - buffer.length);
       // add all of the characters in the decomposition.
       // (may be just the original character, if there was
       // no decomposition mapping)
@@ -352,6 +349,10 @@ class Normalization {
         }
 
         text.insert(k, character);
+        // Supplementary scalars occupy two UTF-16 code units. Preserve
+        // original String offsets for visual-to-logical index consumers. The
+        // extra characters of a decomposition have no source span.
+        lengths.insert(k, j > 0 ? 0 : (characters[i] > 0xFFFF ? 2 : 1));
       }
     }
 
@@ -368,9 +369,11 @@ class Normalization {
     int compPos = 1;
     var starterCh = text[0];
 
-    lengths[starterPos] = lengths[starterPos] + 1;
-
     var lastClass = _getCanonicalClass(starterCh);
+
+    // Vowel marks are starters too, so that they compose with a shadda. Keep the
+    // position of their base letter, which can still compose with a later mark.
+    var basePos = lastClass == _CanonicalClass.notReordered ? 0 : -1;
 
     if (lastClass != _CanonicalClass.notReordered) {
       lastClass = _CanonicalClass.fromValue(
@@ -378,59 +381,50 @@ class Normalization {
       ); // fix for strings staring with a combining mark
     }
 
-    int oldLen = text.length;
-
     // Loop on the decomposed characters, combining where possible
-    int ch;
     for (int decompPos = compPos; decompPos < text.length; ++decompPos) {
-      ch = text[decompPos];
+      final ch = text[decompPos];
       final chClass = _getCanonicalClass(ch);
       final isShaddaPair = chClass.isShaddaPair;
-      final composite = _getPairwiseComposition(starterCh, ch);
-      final composeType = getDecompositionType(composite);
+      final isBlocked = lastClass.value >= chClass.value &&
+          lastClass != _CanonicalClass.notReordered;
 
-      if ((composeType == null || (isShaddaPair)) &&
-          composite != _BidiChars.notAChar &&
-          (lastClass.value < chClass.value ||
-              lastClass == _CanonicalClass.notReordered)) {
-        text[starterPos] = composite;
-        lengths[starterPos] = lengths[starterPos] + 1;
-        // we know that we will only be replacing non-supplementaries by non-supplementaries
-        // so we don't have to adjust the decompPos
-        starterCh = composite;
-      } else {
-        if (chClass == _CanonicalClass.notReordered || (isShaddaPair)) {
-          starterPos = compPos;
-          starterCh = ch;
-        }
-        lastClass = chClass;
-        text[compPos] = ch;
-        //char_lengths[compPos] = char_lengths[compPos] + 1;
-        int chkPos = compPos;
-        if (lengths[chkPos] < 0) {
-          while (lengths[chkPos] < 0) {
-            lengths[chkPos] = lengths[chkPos] + 1;
-            lengths.insert(compPos, 0);
-            chkPos++;
-          }
-        } else {
-          lengths[chkPos] = lengths[chkPos] + 1;
-        }
-
-        if (text.length != oldLen) // MAY HAVE TO ADJUST!
-        {
-          decompPos += text.length - oldLen;
-          oldLen = text.length;
-        }
-        ++compPos;
+      var composite = _getPairwiseComposition(starterCh, ch);
+      if (isBlocked ||
+          (getDecompositionType(composite) != null && !isShaddaPair)) {
+        composite = _BidiChars.notAChar;
       }
+
+      if (composite != _BidiChars.notAChar) {
+        text[starterPos] = composite;
+        lengths[starterPos] += lengths[decompPos];
+        starterCh = composite;
+        continue;
+      }
+
+      if (basePos >= 0 && basePos != starterPos && !isBlocked) {
+        // For example alef, damma, hamza above: the hamza belongs to the alef.
+        composite = _getPairwiseComposition(text[basePos], ch);
+        if (composite != _BidiChars.notAChar &&
+            getDecompositionType(composite) == null) {
+          text[basePos] = composite;
+          lengths[basePos] += lengths[decompPos];
+          continue;
+        }
+      }
+
+      if (chClass == _CanonicalClass.notReordered || isShaddaPair) {
+        starterPos = compPos;
+        starterCh = ch;
+        if (!isShaddaPair) basePos = compPos;
+      }
+      lastClass = chClass;
+      text[compPos] = ch;
+      lengths[compPos] = lengths[decompPos];
+      ++compPos;
     }
     text.length = compPos;
-
-    final taken = lengths.take(compPos).toList();
-
-    lengths.clear();
-    lengths.addAll(taken);
+    lengths.length = compPos;
   }
 
   /// 3.5 Shaping
