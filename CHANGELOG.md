@@ -1,3 +1,11 @@
+## 3.0.1
+
+### Fixes
+
+* Compose hamza and madda with their base letter when a vowel mark follows, as in
+  `أُ` or `إِ`. At the start of a paragraph this threw a `RangeError`. Elsewhere the
+  hamza stayed separate and source spans could be wrong.
+
 ## 3.0.0
 
 ### API and compatibility
